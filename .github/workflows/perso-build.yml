@@ -1,0 +1,62 @@
+name: Kvaesitso perso
+
+# Lancer à la main : onglet Actions → « Kvaesitso perso » → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Personnalisation — couleurs exactes des calendriers
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path("app/ui/src/main/java/de/mm20/launcher2/ui/launcher/search/calendar/CalendarItem.kt")
+          s = p.read_text(encoding="utf-8")
+          pattern = re.compile(r"val eventColor = Color\(\s*TonalPalette\s*\.fromInt\(calendar\.color \?: secondaryColor\.toArgb\(\)\)\s*\.tone\(\s*if \(darkMode\) 80 else 40\s*\)\s*\)")
+          s, n = pattern.subn("val eventColor = Color(calendar.color ?: secondaryColor.toArgb()) // perso : couleur exacte", s)
+          if n != 1:
+              print("::error::Le bloc de couleur de CalendarItem.kt a changé : personnalisation impossible")
+              sys.exit(1)
+          p.write_text(s, encoding="utf-8")
+          print("✓ Couleurs exactes des calendriers")
+          PY
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Clé de signature
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keystore"
+          printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/keystore/keystore.jks"
+
+      - name: Numéro de version
+        run: echo "VERSION_CODE_OVERRIDE=$(date +%Y%m%d)$(printf '%02d' $(( ${{ github.run_number }} % 100 )))" >> "$GITHUB_ENV"
+
+      - name: Compilation
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDefaultNightly
+          cp app/app/build/outputs/apk/default/nightly/app-default-nightly.apk kvaesitso-perso-${{ github.run_number }}.apk
+
+      - name: Publication
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: perso-${{ github.run_number }}
+          name: Kvaesitso perso ${{ github.run_number }}
+          files: kvaesitso-perso-${{ github.run_number }}.apk
